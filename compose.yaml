@@ -1,5 +1,5 @@
-# The relay, and Caddy for its certificate. Behind a reverse proxy of your own:
-#   docker compose up -d relay
+# The relay, and Caddy for its certificate: SELF-HOSTING.md. The domain goes in
+# .env. Behind a reverse proxy of your own: docker compose up -d relay
 services:
   relay:
     image: ghcr.io/thx-42/felis-relay:latest
@@ -8,6 +8,9 @@ services:
     ports: ["127.0.0.1:8790:8790"]
     environment:
       RUST_LOG: ${RUST_LOG:-info}
+      FELIS_RELAY_MAX_INSTANCES: ${FELIS_RELAY_MAX_INSTANCES:-50000}
+      FELIS_RELAY_MAX_TUNNELS: ${FELIS_RELAY_MAX_TUNNELS:-50000}
+      FELIS_RELAY_MAX_TUNNELS_PER_INSTANCE: ${FELIS_RELAY_MAX_TUNNELS_PER_INSTANCE:-128}
     # Two sockets per tunnel.
     ulimits:
       nofile: 200000
@@ -20,7 +23,7 @@ services:
     restart: unless-stopped
     depends_on: [relay]
     ports: ["80:80", "443:443"]
-    command: caddy reverse-proxy --from ${FELIS_RELAY_DOMAIN:-relay.sputnk.net} --to relay:8790
+    command: caddy reverse-proxy --from ${FELIS_RELAY_DOMAIN:-localhost} --to relay:8790
     volumes: ["caddy:/data"]
 
 volumes:
