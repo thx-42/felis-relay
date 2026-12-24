@@ -1,0 +1,137 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::time::Duration;
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use felis_relay::{Limits, app};
+use futures_util::{SinkExt, StreamExt};
+use ring::digest::{SHA256, digest};
+use ring::signature::{Ed25519KeyPair, KeyPair};
+use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::{Error, Message};
+use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
+
+type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
+
+async fn start(limits: Limits) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let host = listener.local_addr().unwrap().to_string();
+    tokio::spawn(async move { axum::serve(listener, app(limits)).await });
+    host
+}
+
+async fn dial(host: &str, path: &str) -> Result<Socket, Error> {
+    connect_async(format!("ws://{host}/v1/{path}"))
+        .await
+        .map(|(socket, _)| socket)
+}
+
+async fn next(socket: &mut Socket) -> Option<Message> {
+    let heard = tokio::time::timeout(Duration::from_secs(5), socket.next());
+    heard.await.expect("nothing came").and_then(Result::ok)
+}
+
+fn status(result: Result<Socket, Error>) -> u16 {
+    match result {
+        Err(Error::Http(response)) => response.status().as_u16(),
+        other => panic!("expected a refusal, got {other:?}"),
+    }
+}
+
+fn key(seed: u8) -> Ed25519KeyPair {
+    Ed25519KeyPair::from_seed_unchecked(&[seed; 32]).unwrap()
+}
+
+fn id_of(key: &Ed25519KeyPair) -> String {
+    let mut spki = b"\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00".to_vec();
+    spki.extend_from_slice(key.public_key().as_ref());
+    URL_SAFE_NO_PAD.encode(digest(&SHA256, &spki))
+}
+
+/// Registers, signing for `signed_host`; `None` when the relay refuses.
+async fn register(host: &str, signed_host: &str, key: &Ed25519KeyPair) -> Option<Socket> {
+    let mut socket = dial(host, "instance").await.unwrap();
+    let challenge = next(&mut socket).await?.into_data();
+    let mut message = format!("felis-relay/1\n{signed_host}\n").into_bytes();
+    message.extend_from_slice(&challenge);
+    let proof = format!(
+        r#"{{"key":"{}","signature":"{}"}}"#,
+        URL_SAFE_NO_PAD.encode(key.public_key()),
+        URL_SAFE_NO_PAD.encode(key.sign(&message)),
+    );
+    socket.send(Message::text(proof)).await.unwrap();
+    match next(&mut socket).await {
+        Some(Message::Text(text)) if text == "ready" => Some(socket),
+        _ => None,
+    }
+}
+
+async fn tunnel(host: &str, instance: &mut Socket, id: &str) -> (Socket, Socket) {
+    let phone = dial(host, &format!("connect/{id}")).await.unwrap();
+    let ticket = next(instance).await.unwrap().into_text().unwrap();
+    let answer = dial(host, &format!("accept/{ticket}")).await.unwrap();
+    // A ticket serves once.
+    assert_eq!(status(dial(host, &format!("accept/{ticket}")).await), 404);
+    (phone, answer)
+}
+
+#[tokio::test]
+async fn joins_a_phone_and_an_instance_both_ways() {
+    let host = start(Limits::default()).await;
+    let key = key(1);
+    let mut instance = register(&host, &host, &key).await.unwrap();
+    let (mut phone, mut answer) = tunnel(&host, &mut instance, &id_of(&key)).await;
+    let big = vec![7u8; 200_000];
+    phone.send(Message::binary(big.clone())).await.unwrap();
+    assert_eq!(next(&mut answer).await.unwrap().into_data(), big);
+    answer.send(Message::binary("back")).await.unwrap();
+    assert_eq!(next(&mut phone).await.unwrap().into_data(), "back");
+    // One side leaving ends the other.
+    phone.close(None).await.unwrap();
+    assert!(!matches!(next(&mut answer).await, Some(Message::Binary(_))));
+}
+
+#[tokio::test]
+async fn refuses_who_cannot_prove_the_id_here() {
+    let host = start(Limits::default()).await;
+    let key = key(2);
+    // A proof made for another relay, replayed by it.
+    assert!(register(&host, "other.example", &key).await.is_none());
+    assert_eq!(
+        status(dial(&host, &format!("connect/{}", id_of(&key))).await),
+        404
+    );
+    assert_eq!(status(dial(&host, "accept/unknown").await), 404);
+}
+
+#[tokio::test]
+async fn the_latest_connection_of_an_instance_wins() {
+    let host = start(Limits::default()).await;
+    let key = key(3);
+    let mut old = register(&host, &host, &key).await.unwrap();
+    let mut new = register(&host, &host, &key).await.unwrap();
+    assert!(!matches!(next(&mut old).await, Some(Message::Text(_))));
+    // The old one leaving must not forget the new one.
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    tunnel(&host, &mut new, &id_of(&key)).await;
+}
+
+#[tokio::test]
+async fn bounds_tunnels_and_forgets_the_silent() {
+    let limits = Limits {
+        tunnels_per_instance: 1,
+        silence: Duration::from_millis(400),
+        ..Limits::default()
+    };
+    let host = start(limits).await;
+    let key = key(4);
+    let path = format!("connect/{}", id_of(&key));
+    let mut instance = register(&host, &host, &key).await.unwrap();
+    let (mut phone, _answer) = tunnel(&host, &mut instance, &id_of(&key)).await;
+    assert_eq!(status(dial(&host, &path).await), 503);
+    // Nobody pings: the tunnel, then the instance, are gone.
+    assert!(!matches!(next(&mut phone).await, Some(Message::Binary(_))));
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(status(dial(&host, &path).await), 404);
+}

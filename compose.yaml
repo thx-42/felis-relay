@@ -1,0 +1,27 @@
+# The relay, and Caddy for its certificate. Behind a reverse proxy of your own:
+#   docker compose up -d relay
+services:
+  relay:
+    image: ghcr.io/thx-42/felis-relay:latest
+    build: .
+    restart: unless-stopped
+    ports: ["127.0.0.1:8790:8790"]
+    environment:
+      RUST_LOG: ${RUST_LOG:-info}
+    # Two sockets per tunnel.
+    ulimits:
+      nofile: 200000
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    depends_on: [relay]
+    ports: ["80:80", "443:443"]
+    command: caddy reverse-proxy --from ${FELIS_RELAY_DOMAIN:-relay.sputnk.net} --to relay:8790
+    volumes: ["caddy:/data"]
+
+volumes:
+  caddy:
