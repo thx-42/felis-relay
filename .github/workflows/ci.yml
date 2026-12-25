@@ -5,6 +5,9 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+  # A flaw found in a library since the last change; the image is rebuilt too.
+  schedule:
+    - cron: "17 5 * * 1"
 
 permissions:
   contents: read
@@ -17,11 +20,15 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
+      - uses: taiki-e/install-action@f3a5dec8ce3745cc672898b7480dc5425573cb87 # v2.91.8
+        with:
+          tool: cargo-audit
+      - run: cargo audit --deny warnings
 
   # Built on a machine of each architecture: emulated, Rust takes far too long.
   image:
     needs: check
-    if: github.event_name == 'push'
+    if: github.event_name != 'pull_request'
     strategy:
       matrix:
         include:
@@ -38,7 +45,7 @@ jobs:
       - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: docker build -t "$IMAGE" .
+      - run: docker build --pull -t "$IMAGE" .
       # It starts and answers before anyone can pull it.
       - run: |
           docker tag "$IMAGE" ghcr.io/thx-42/felis-relay:latest

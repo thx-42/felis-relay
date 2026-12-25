@@ -23,6 +23,8 @@ tracing-subscriber = { version = "0.3.24", features = ["env-filter"] }
 lto = "fat"
 codegen-units = 1
 strip = true
+# A number that overflows stops the task, never goes on with a wrong value.
+overflow-checks = true
 
 [lints.rust]
 unsafe_code = "forbid"

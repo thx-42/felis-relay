@@ -8,6 +8,7 @@ use felis_relay::{Limits, app};
 use futures_util::{SinkExt, StreamExt};
 use ring::digest::{SHA256, digest};
 use ring::signature::{Ed25519KeyPair, KeyPair};
+use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message};
@@ -168,4 +169,75 @@ async fn one_address_cannot_take_every_place() {
     let _phone = dial_from(greedy, &host, &path).await.unwrap();
     assert_eq!(status(dial_from(greedy, &host, &path).await), 429);
     assert!(dial_from(other, &host, &path).await.is_ok());
+}
+
+/// A small generator with a fixed seed: a failure happens again the same way.
+fn noise(state: &mut u64, length: usize) -> Vec<u8> {
+    let mut next = || {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        state.to_le_bytes()[0]
+    };
+    (0..length).map(|_| next()).collect()
+}
+
+#[tokio::test]
+async fn hostile_bytes_change_nothing_for_the_others() {
+    let host = start(Limits::default()).await;
+    let key = key(6);
+    let mut instance = register(&host, &host, &key).await.unwrap();
+    let mut state = 0x5eed;
+    for round in 0..300 {
+        // Not even HTTP.
+        let mut raw = TcpStream::connect(&host).await.unwrap();
+        let _ = raw.write_all(&noise(&mut state, round * 7)).await;
+        // A valid WebSocket whose frames are noise.
+        let hello = format!(
+            "GET /v1/instance HTTP/1.1\r\nhost: {host}\r\nconnection: upgrade\r\n\
+             upgrade: websocket\r\nsec-websocket-version: 13\r\n\
+             sec-websocket-key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n"
+        );
+        let mut raw = TcpStream::connect(&host).await.unwrap();
+        raw.write_all(hello.as_bytes()).await.unwrap();
+        let _ = raw.write_all(&noise(&mut state, 200)).await;
+        // Valid frames, but no proof in them.
+        let mut socket = dial(&host, "instance").await.unwrap();
+        let text = String::from_utf8_lossy(&noise(&mut state, 300)).into_owned();
+        let _ = socket.send(Message::text(text)).await;
+    }
+    // Longer than anything a relay may be asked to hold.
+    let (mut phone, mut answer) = tunnel(&host, &mut instance, &id_of(&key)).await;
+    let _ = phone.send(Message::binary(vec![0; 2_000_000])).await;
+    assert!(!matches!(next(&mut answer).await, Some(Message::Binary(_))));
+    // The instance waited all along, and still answers.
+    let (mut phone, mut answer) = tunnel(&host, &mut instance, &id_of(&key)).await;
+    phone.send(Message::binary("still here")).await.unwrap();
+    assert_eq!(next(&mut answer).await.unwrap().into_data(), "still here");
+}
+
+#[tokio::test]
+async fn nobody_receives_what_is_meant_for_another_instance() {
+    let host = start(Limits::default()).await;
+    let (victim, thief) = (key(7), key(8));
+    let mut waiting = register(&host, &host, &victim).await.unwrap();
+    let mut spying = register(&host, &host, &thief).await.unwrap();
+    // The victim's public key, signed for by somebody else.
+    let mut forged = dial(&host, "instance").await.unwrap();
+    let challenge = next(&mut forged).await.unwrap().into_data();
+    let mut message = format!("felis-relay/1\n{host}\n").into_bytes();
+    message.extend_from_slice(&challenge);
+    let proof = format!(
+        r#"{{"key":"{}","signature":"{}"}}"#,
+        URL_SAFE_NO_PAD.encode(victim.public_key()),
+        URL_SAFE_NO_PAD.encode(thief.sign(&message)),
+    );
+    forged.send(Message::text(proof)).await.unwrap();
+    assert!(!matches!(next(&mut forged).await, Some(Message::Text(_))));
+    // The call reaches the victim, who still waits, and nobody else.
+    let (mut phone, mut answer) = tunnel(&host, &mut waiting, &id_of(&victim)).await;
+    phone.send(Message::binary("for you")).await.unwrap();
+    assert_eq!(next(&mut answer).await.unwrap().into_data(), "for you");
+    let heard = tokio::time::timeout(Duration::from_millis(300), spying.next()).await;
+    assert!(heard.is_err());
 }

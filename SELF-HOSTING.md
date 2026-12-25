@@ -150,6 +150,15 @@ Wants=network-online.target
 ExecStart=/usr/local/bin/felis-relay
 Environment=FELIS_RELAY_LISTEN=127.0.0.1:8790
 DynamicUser=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+MemoryDenyWriteExecute=yes
+RestrictAddressFamilies=AF_INET AF_INET6
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
 LimitNOFILE=200000
 Restart=always
 
