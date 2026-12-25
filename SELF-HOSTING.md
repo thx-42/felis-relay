@@ -74,7 +74,8 @@ docker compose up -d relay
 ```
 
 The proxy must keep the **`Host`** header (the instance signs it: if it changes, the instance is
-refused), let **WebSockets** through, and not cut before **60 seconds** of silence.
+refused), let **WebSockets** through, give the visitor's address in **`X-Forwarded-For`** (without it,
+the limits per address do not apply, and the log says so), and not cut before **60 seconds** of silence.
 
 **Caddy**
 
@@ -102,6 +103,7 @@ server {
         proxy_pass http://127.0.0.1:8790;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_read_timeout 120s;
@@ -171,6 +173,8 @@ In `.env` with Docker, otherwise in the service's environment.
 | `FELIS_RELAY_DOMAIN` | `localhost` | The certificate's domain (Compose only) |
 | `FELIS_RELAY_LISTEN` | `127.0.0.1:8790` | Listening address (without Docker; the image sets its own) |
 | `FELIS_RELAY_MAX_INSTANCES` | `50000` | Instances waiting at the same time |
+| `FELIS_RELAY_MAX_INSTANCES_PER_ADDRESS` | `100` | The same, from one IP address (an IPv6 /64 counts as one) |
+| `FELIS_RELAY_MAX_TUNNELS_PER_ADDRESS` | `512` | Tunnels opened by phones from one IP address |
 | `FELIS_RELAY_MAX_TUNNELS` | `50000` | Tunnels open at the same time, in all |
 | `FELIS_RELAY_MAX_TUNNELS_PER_INSTANCE` | `128` | The same, for one instance |
 | `RUST_LOG` | `info` | How much is logged; `debug` shows connections |
@@ -190,9 +194,9 @@ within a minute, and phones need not be linked again.
 
 ## Good to know
 
-- **It is open to all.** There are no accounts and no quotas: whoever knows the address can connect
-  their own Felis and use your bandwidth. It gives them no access to yours. To bound it, lower
-  `FELIS_RELAY_MAX_INSTANCES`.
+- **It is open to all.** There are no accounts: whoever knows the address can connect
+  their own Felis and use your bandwidth. It gives them no access to yours. Each IP address is
+  limited, so nobody takes every place alone; to bound the whole, lower `FELIS_RELAY_MAX_INSTANCES`.
 - **What you see as its host**: IP addresses, times and volumes. Never the content.
 - **If it goes down**, phones no longer reach Felis, but Felis keeps running.
 

@@ -26,6 +26,14 @@ async fn main() -> Result<()> {
     let defaults = Limits::default();
     let limits = Limits {
         instances: number("FELIS_RELAY_MAX_INSTANCES", defaults.instances)?,
+        instances_per_address: number(
+            "FELIS_RELAY_MAX_INSTANCES_PER_ADDRESS",
+            defaults.instances_per_address,
+        )?,
+        tunnels_per_address: number(
+            "FELIS_RELAY_MAX_TUNNELS_PER_ADDRESS",
+            defaults.tunnels_per_address,
+        )?,
         tunnels: number("FELIS_RELAY_MAX_TUNNELS", defaults.tunnels)?,
         tunnels_per_instance: number(
             "FELIS_RELAY_MAX_TUNNELS_PER_INSTANCE",

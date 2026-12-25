@@ -8,6 +8,8 @@ services:
     environment:
       RUST_LOG: ${RUST_LOG:-info}
       FELIS_RELAY_MAX_INSTANCES: ${FELIS_RELAY_MAX_INSTANCES:-50000}
+      FELIS_RELAY_MAX_INSTANCES_PER_ADDRESS: ${FELIS_RELAY_MAX_INSTANCES_PER_ADDRESS:-100}
+      FELIS_RELAY_MAX_TUNNELS_PER_ADDRESS: ${FELIS_RELAY_MAX_TUNNELS_PER_ADDRESS:-512}
       FELIS_RELAY_MAX_TUNNELS: ${FELIS_RELAY_MAX_TUNNELS:-50000}
       FELIS_RELAY_MAX_TUNNELS_PER_INSTANCE: ${FELIS_RELAY_MAX_TUNNELS_PER_INSTANCE:-128}
     # Two sockets per tunnel.
@@ -21,8 +23,10 @@ services:
     image: caddy:2
     restart: unless-stopped
     depends_on: [relay]
-    ports: ["80:80", "443:443"]
-    command: caddy reverse-proxy --from ${FELIS_RELAY_DOMAIN:-localhost} --to relay:8790
+    # On the server's own network: through Docker's, IPv6 visitors would all have
+    # the same address, and the limits per address could not tell them apart.
+    network_mode: host
+    command: caddy reverse-proxy --from ${FELIS_RELAY_DOMAIN:-localhost} --to 127.0.0.1:8790
     volumes: ["caddy:/data"]
 
 volumes:

@@ -77,7 +77,8 @@ docker compose up -d relay
 ```
 
 Le proxy doit garder l'en-tête **`Host`** (l'instance le signe : s'il change, elle est refusée),
-laisser passer les **WebSocket**, et ne pas couper avant **60 secondes** de silence.
+laisser passer les **WebSocket**, donner l'adresse du visiteur dans **`X-Forwarded-For`** (sans elle,
+les limites par adresse ne s'appliquent pas, et le journal le dit), et ne pas couper avant **60 secondes** de silence.
 
 **Caddy**
 
@@ -105,6 +106,7 @@ server {
         proxy_pass http://127.0.0.1:8790;
         proxy_http_version 1.1;
         proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header Upgrade $http_upgrade;
         proxy_set_header Connection $connection_upgrade;
         proxy_read_timeout 120s;
@@ -175,6 +177,8 @@ Dans `.env` avec Docker, sinon dans l'environnement du service.
 | `FELIS_RELAY_DOMAIN` | `localhost` | Domaine du certificat (Compose seulement) |
 | `FELIS_RELAY_LISTEN` | `127.0.0.1:8790` | Adresse d'écoute (sans Docker ; l'image fixe la sienne) |
 | `FELIS_RELAY_MAX_INSTANCES` | `50000` | Instances en attente en même temps |
+| `FELIS_RELAY_MAX_INSTANCES_PER_ADDRESS` | `100` | Les mêmes, depuis une adresse IP (un /64 IPv6 compte pour une) |
+| `FELIS_RELAY_MAX_TUNNELS_PER_ADDRESS` | `512` | Tunnels ouverts par des téléphones depuis une adresse IP |
 | `FELIS_RELAY_MAX_TUNNELS` | `50000` | Tunnels ouverts en même temps, en tout |
 | `FELIS_RELAY_MAX_TUNNELS_PER_INSTANCE` | `128` | Les mêmes, pour une instance |
 | `RUST_LOG` | `info` | Détail du journal ; `debug` montre les connexions |
@@ -194,9 +198,10 @@ une minute au plus, et les téléphones n'ont pas à être reliés de nouveau.
 
 ## Bon à savoir
 
-- **Il est ouvert à tous.** Il n'y a ni compte ni quota : qui connaît l'adresse peut y connecter son
-  propre Felis et utiliser ta bande passante. Ça ne lui donne aucun accès au tien. Pour borner,
-  baisse `FELIS_RELAY_MAX_INSTANCES`.
+- **Il est ouvert à tous.** Il n'y a pas de compte : qui connaît l'adresse peut y connecter son
+  propre Felis et utiliser ta bande passante. Ça ne lui donne aucun accès au tien. Chaque adresse
+  IP est limitée, donc personne ne prend toutes les places à lui seul ; pour borner l'ensemble, baisse
+  `FELIS_RELAY_MAX_INSTANCES`.
 - **Ce que tu vois en l'hébergeant** : les adresses IP, les heures et les volumes. Jamais le contenu.
 - **S'il tombe**, les téléphones ne joignent plus Felis, mais Felis continue de tourner.
 

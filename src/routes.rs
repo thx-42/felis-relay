@@ -1,8 +1,10 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use axum::Router;
+use axum::extract::connect_info::IntoMakeServiceWithConnectInfo;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -10,6 +12,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use crate::Limits;
+use crate::address::client;
 use crate::hub::{Hub, Refusal, Slot};
 use crate::identity::{Proof, encode, random, verify};
 use crate::pipe::join;
@@ -21,28 +24,36 @@ const MAX_CONTROL_MESSAGE: usize = 1024;
 /// Calls waiting to be told to the instance.
 const PENDING_CALLS: usize = 32;
 
-pub fn app(limits: Limits) -> Router {
+pub fn app(limits: Limits) -> IntoMakeServiceWithConnectInfo<Router, SocketAddr> {
     Router::new()
         .route("/health", get(|| async { r#"{"name":"felis-relay"}"# }))
         .route("/v1/instance", get(instance))
         .route("/v1/connect/{id}", get(connect))
         .route("/v1/accept/{ticket}", get(accept))
         .with_state(Arc::new(Hub::new(limits)))
+        .into_make_service_with_connect_info()
 }
 
 /// An instance comes to wait for its phones.
 async fn instance(
     State(hub): State<Arc<Hub>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
     let Some(host) = headers.get(header::HOST).and_then(|one| one.to_str().ok()) else {
         return StatusCode::BAD_REQUEST.into_response();
     };
+    let Some(place) = hub.waiting.enter(client(peer, &headers)) else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
     let host = host.to_ascii_lowercase();
     upgrade
         .max_message_size(MAX_CONTROL_MESSAGE)
-        .on_upgrade(move |socket| wait(hub, host, socket))
+        .on_upgrade(move |socket| async move {
+            wait(hub, host, socket).await;
+            drop(place);
+        })
 }
 
 /// Challenges the instance: its id is the hash of a key only it holds.
@@ -101,9 +112,14 @@ async fn serve_calls(hub: &Hub, mut socket: WebSocket, mut called: mpsc::Receive
 /// A phone calls an instance by its id.
 async fn connect(
     State(hub): State<Arc<Hub>>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     upgrade: WebSocketUpgrade,
 ) -> Response {
+    let Some(place) = hub.calling.enter(client(peer, &headers)) else {
+        return StatusCode::TOO_MANY_REQUESTS.into_response();
+    };
     let slot = match hub.reserve(&id) {
         Ok(slot) => slot,
         Err(Refusal::Unknown) => return StatusCode::NOT_FOUND.into_response(),
@@ -111,7 +127,10 @@ async fn connect(
     };
     upgrade
         .max_message_size(MAX_MESSAGE)
-        .on_upgrade(move |phone| call(hub, slot, phone))
+        .on_upgrade(move |phone| async move {
+            call(hub, slot, phone).await;
+            drop(place);
+        })
 }
 
 async fn call(hub: Arc<Hub>, slot: Slot, phone: WebSocket) {

@@ -9,6 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use ring::digest::{SHA256, digest};
 use ring::signature::{Ed25519KeyPair, KeyPair};
 use tokio::net::{TcpListener, TcpStream};
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
@@ -25,6 +26,14 @@ async fn dial(host: &str, path: &str) -> Result<Socket, Error> {
     connect_async(format!("ws://{host}/v1/{path}"))
         .await
         .map(|(socket, _)| socket)
+}
+
+/// Dials as the relay's own proxy, on behalf of `address`.
+async fn dial_from(address: &str, host: &str, path: &str) -> Result<Socket, Error> {
+    let mut request = format!("ws://{host}/v1/{path}").into_client_request()?;
+    let headers = request.headers_mut();
+    headers.insert("x-forwarded-for", address.parse().unwrap());
+    connect_async(request).await.map(|(socket, _)| socket)
 }
 
 async fn next(socket: &mut Socket) -> Option<Message> {
@@ -134,4 +143,29 @@ async fn bounds_tunnels_and_forgets_the_silent() {
     assert!(!matches!(next(&mut phone).await, Some(Message::Binary(_))));
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(status(dial(&host, &path).await), 404);
+}
+
+#[tokio::test]
+async fn one_address_cannot_take_every_place() {
+    let limits = Limits {
+        instances_per_address: 1,
+        tunnels_per_address: 1,
+        ..Limits::default()
+    };
+    let host = start(limits).await;
+    let (greedy, other) = ("203.0.113.1", "203.0.113.2");
+    // Held from the start: no proof was given yet.
+    let held = dial_from(greedy, &host, "instance").await.unwrap();
+    assert_eq!(status(dial_from(greedy, &host, "instance").await), 429);
+    assert!(dial_from(other, &host, "instance").await.is_ok());
+    drop(held);
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(dial_from(greedy, &host, "instance").await.is_ok());
+
+    let key = key(5);
+    let path = format!("connect/{}", id_of(&key));
+    let _instance = register(&host, &host, &key).await.unwrap();
+    let _phone = dial_from(greedy, &host, &path).await.unwrap();
+    assert_eq!(status(dial_from(greedy, &host, &path).await), 429);
+    assert!(dial_from(other, &host, &path).await.is_ok());
 }

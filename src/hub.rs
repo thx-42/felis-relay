@@ -6,6 +6,7 @@ use axum::extract::ws::WebSocket;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc, oneshot};
 
 use crate::Limits;
+use crate::address::Addresses;
 
 struct Instance {
     /// Tells apart two connections of one instance: the latest wins.
@@ -18,6 +19,9 @@ struct Instance {
 /// a restart, everybody dials again.
 pub struct Hub {
     pub limits: Limits,
+    /// Instances, from their first word on: proving who one is holds a place too.
+    pub waiting: Arc<Addresses>,
+    pub calling: Arc<Addresses>,
     instances: Mutex<HashMap<String, Instance>>,
     tickets: Mutex<HashMap<String, oneshot::Sender<WebSocket>>>,
     tunnels: Arc<Semaphore>,
@@ -44,6 +48,8 @@ impl Hub {
     pub fn new(limits: Limits) -> Self {
         Self {
             limits,
+            waiting: Addresses::new(limits.instances_per_address),
+            calling: Addresses::new(limits.tunnels_per_address),
             instances: Mutex::default(),
             tickets: Mutex::default(),
             tunnels: Arc::new(Semaphore::new(limits.tunnels)),

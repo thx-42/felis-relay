@@ -41,8 +41,9 @@ jobs:
       - run: docker build -t "$IMAGE" .
       # It starts and answers before anyone can pull it.
       - run: |
-          docker run -d --name relay -p 8790:8790 "$IMAGE"
-          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8790/health
+          docker tag "$IMAGE" ghcr.io/thx-42/felis-relay:latest
+          docker compose up -d
+          curl -fsSk --retry 20 --retry-delay 1 --retry-all-errors https://localhost/health
       - run: docker push "$IMAGE"
 
   # One name for both: main moves `latest`, a tag adds its version.
