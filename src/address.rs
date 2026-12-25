@@ -37,21 +37,28 @@ fn forwarded(headers: &HeaderMap) -> Option<IpAddr> {
 
 /// Only a neighbour, so a proxy, is believed about whom it speaks for. `None`
 /// when it does not say: counting everybody as one would shut everybody out.
+pub fn seen(peer: SocketAddr, headers: &HeaderMap) -> Option<IpAddr> {
+    let peer = peer.ip().to_canonical();
+    let address = if is_local(peer) {
+        forwarded(headers)
+            .map(|one| one.to_canonical())
+            .filter(|one| !is_local(*one))
+    } else {
+        Some(peer)
+    };
+    address.map(grouped)
+}
+
+/// The same, for who opens a connection: the log says when nobody can tell.
 pub fn client(peer: SocketAddr, headers: &HeaderMap) -> Option<IpAddr> {
     static SAID: Once = Once::new();
-    let peer = peer.ip().to_canonical();
-    if !is_local(peer) {
-        return Some(grouped(peer));
-    }
-    let address = forwarded(headers)
-        .map(|one| one.to_canonical())
-        .filter(|one| !is_local(*one));
+    let address = seen(peer, headers);
     if address.is_none() {
         SAID.call_once(|| {
             tracing::warn!("no public address in X-Forwarded-For: limits per address do not apply");
         });
     }
-    address.map(grouped)
+    address
 }
 
 /// How many connections of one kind each address holds.
@@ -109,24 +116,24 @@ impl Drop for Place {
 mod tests {
     use super::*;
 
-    fn seen(peer: &str, said: Option<&str>) -> Option<String> {
+    fn read(peer: &str, said: Option<&str>) -> Option<String> {
         let mut headers = HeaderMap::new();
         if let Some(said) = said {
             headers.insert(FORWARDED_FOR, said.parse().unwrap());
         }
-        client(peer.parse().unwrap(), &headers).map(|one| one.to_string())
+        seen(peer.parse().unwrap(), &headers).map(|one| one.to_string())
     }
 
     #[test]
     fn believes_only_what_its_own_proxy_wrote() {
         let own = Some("203.0.113.9".to_owned());
-        assert_eq!(seen("203.0.113.9:1", Some("198.51.100.1")), own);
-        assert_eq!(seen("172.18.0.1:1", Some("198.51.100.1, 203.0.113.9")), own);
-        assert_eq!(seen("[::ffff:127.0.0.1]:1", Some("203.0.113.9")), own);
-        assert_eq!(seen("127.0.0.1:1", None), None);
+        assert_eq!(read("203.0.113.9:1", Some("198.51.100.1")), own);
+        assert_eq!(read("172.18.0.1:1", Some("198.51.100.1, 203.0.113.9")), own);
+        assert_eq!(read("[::ffff:127.0.0.1]:1", Some("203.0.113.9")), own);
+        assert_eq!(read("127.0.0.1:1", None), None);
         // A proxy that itself sees only Docker's gateway.
-        assert_eq!(seen("127.0.0.1:1", Some("172.18.0.1")), None);
+        assert_eq!(read("127.0.0.1:1", Some("172.18.0.1")), None);
         let home = Some("2001:db8:1:2::".to_owned());
-        assert_eq!(seen("[2001:db8:1:2:3:4:5:6]:1", None), home);
+        assert_eq!(read("[2001:db8:1:2:3:4:5:6]:1", None), home);
     }
 }

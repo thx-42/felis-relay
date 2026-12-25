@@ -12,7 +12,7 @@ use tokio::sync::mpsc;
 use tokio::time::timeout;
 
 use crate::Limits;
-use crate::address::client;
+use crate::address::{client, seen};
 use crate::hub::{Hub, Refusal, Slot};
 use crate::identity::{Proof, encode, random, verify};
 use crate::pipe::join;
@@ -26,12 +26,18 @@ const PENDING_CALLS: usize = 32;
 
 pub fn app(limits: Limits) -> IntoMakeServiceWithConnectInfo<Router, SocketAddr> {
     Router::new()
-        .route("/health", get(|| async { r#"{"name":"felis-relay"}"# }))
+        .route("/health", get(health))
         .route("/v1/instance", get(instance))
         .route("/v1/connect/{id}", get(connect))
         .route("/v1/accept/{ticket}", get(accept))
         .with_state(Arc::new(Hub::new(limits)))
         .into_make_service_with_connect_info()
+}
+
+/// `sees_address`: whether the limits per address can apply to who asks.
+async fn health(ConnectInfo(peer): ConnectInfo<SocketAddr>, headers: HeaderMap) -> String {
+    let sees = seen(peer, &headers).is_some();
+    format!(r#"{{"name":"felis-relay","sees_address":{sees}}}"#)
 }
 
 /// An instance comes to wait for its phones.

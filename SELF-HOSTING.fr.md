@@ -50,10 +50,32 @@ renouvelle. Depuis un **autre** ordinateur :
 
 ```sh
 curl https://relay.example.com/health
-# {"name":"felis-relay"}
+# {"name":"felis-relay","sees_address":true}
 ```
 
-## 4. Le dire à Felis
+## 4. Vérifier le relais
+
+Depuis un **autre** ordinateur que le serveur, avec Docker :
+
+```sh
+docker run --rm ghcr.io/thx-42/felis-relay check wss://relay.example.com
+```
+
+Le testeur joue à la fois un Felis et un téléphone, à travers ton relais : adresses, certificat,
+WebSocket, échanges dans les deux sens, huit téléphones en même temps, débit, tentatives
+d'usurpation, puis une connexion silencieuse pendant 75 secondes. Il ne touche à aucun vrai Felis.
+
+- `ok` : ça marche ; `note` : ça marche, mais c'est bon à savoir ;
+- `FAIL` : à corriger, avec la piste juste en dessous.
+
+Le relais est validé quand la dernière ligne dit **`This relay works`** (code de sortie 0, sinon 1).
+Relance-le après une mise à jour ou un changement de proxy.
+
+Sans Docker : `felis-relay check wss://relay.example.com`. Depuis le serveur lui-même, `docker compose
+run --rm --no-deps relay check wss://relay.example.com` marche aussi, mais ne prouve pas que le pare-feu
+laisse entrer.
+
+## 5. Le dire à Felis
 
 Avec le compte administrateur : **Réglages › Sécurité › Téléphones › Relais**, écris
 `wss://relay.example.com` et enregistre. « Tes téléphones trouvent Felis où qu'ils soient »
@@ -218,6 +240,7 @@ une minute au plus, et les téléphones n'ont pas à être reliés de nouveau.
 
 | Ce que tu vois | À regarder |
 | --- | --- |
+| Tu ne sais pas où chercher | Lance le [testeur](#4-vérifier-le-relais) : il nomme ce qui bloque |
 | `curl` ne répond pas | Le DNS (`dig`), puis le pare-feu, celui de l'hébergeur compris |
 | Erreur de certificat | `docker compose logs caddy` : le port 80 doit être joignable et le DNS juste. Une `AAAA` fausse suffit à le faire échouer |
 | Port 80 ou 443 « already in use » | Un autre serveur web tourne : [derrière un proxy](#derrière-un-proxy-déjà-en-place) |

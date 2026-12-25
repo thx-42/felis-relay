@@ -5,6 +5,7 @@ router, with nothing to open or configure. Traffic is encrypted end to end: the 
 cannot read.
 
 - **Host your own**: [guide in English](SELF-HOSTING.md) · [guide en français](SELF-HOSTING.fr.md)
+- **Check a running one**: `docker run --rm ghcr.io/thx-42/felis-relay check wss://relay.example.com`
 - **How it works**: [PROTOCOL.md](PROTOCOL.md) (in French)
 
 No database and no files: everything is in memory, and both ends reconnect by themselves. Written in

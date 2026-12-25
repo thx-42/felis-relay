@@ -1,7 +1,8 @@
 use std::env;
+use std::process::ExitCode;
 
-use anyhow::{Context, Result};
-use felis_relay::{Limits, app};
+use anyhow::{Context, Result, bail};
+use felis_relay::{Limits, app, check};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing_subscriber::EnvFilter;
@@ -18,8 +19,32 @@ fn number(name: &str, default: usize) -> Result<usize> {
     }
 }
 
+const USAGE: &str = "usage: felis-relay                              run the relay
+       felis-relay check wss://relay.example.com   try a running relay, as felis and a phone would";
+
 #[tokio::main]
-async fn main() -> Result<()> {
+async fn main() -> Result<ExitCode> {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    let words: Vec<&str> = arguments.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        [] => serve().await.map(|()| ExitCode::SUCCESS),
+        ["check", relay] => {
+            let works = check::run(relay, check::QUIET, &mut |line| println!("{line}")).await?;
+            Ok(if works {
+                ExitCode::SUCCESS
+            } else {
+                ExitCode::FAILURE
+            })
+        }
+        ["-h" | "--help"] => {
+            println!("{USAGE}");
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => bail!("{USAGE}"),
+    }
+}
+
+async fn serve() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
         .init();

@@ -51,6 +51,12 @@ jobs:
           docker tag "$IMAGE" ghcr.io/thx-42/felis-relay:latest
           docker compose up -d
           curl -fsSk --retry 20 --retry-delay 1 --retry-all-errors https://localhost/health
+      # Then it carries a felis and a phone, through Caddy and its certificate.
+      - run: |
+          docker compose cp caddy:/data/caddy/pki/authorities/local/root.crt root.crt
+          chmod a+r root.crt
+          docker run --rm --network host -v "$PWD/root.crt:/root.crt:ro" -e SSL_CERT_FILE=/root.crt \
+            "$IMAGE" check wss://localhost
       - run: docker push "$IMAGE"
 
   # One name for both: main moves `latest`, a tag adds its version.

@@ -3,6 +3,7 @@
 //! instance: the relay copies bytes it cannot read. See PROTOCOL.md.
 
 mod address;
+pub mod check;
 mod hub;
 mod identity;
 mod pipe;

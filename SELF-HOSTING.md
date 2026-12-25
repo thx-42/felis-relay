@@ -49,10 +49,32 @@ and ARM) on every change, once the tests pass. Caddy then gets the certificate b
 
 ```sh
 curl https://relay.example.com/health
-# {"name":"felis-relay"}
+# {"name":"felis-relay","sees_address":true}
 ```
 
-## 4. Tell Felis
+## 4. Check the relay
+
+From **another** computer than the server, with Docker:
+
+```sh
+docker run --rm ghcr.io/thx-42/felis-relay check wss://relay.example.com
+```
+
+The check plays both a Felis and a phone, through your relay: addresses, certificate, WebSocket,
+bytes both ways, eight phones at once, speed, attempts at impersonation, then a connection left
+silent for 75 seconds. It touches no real Felis.
+
+- `ok`: it works; `note`: it works, but is worth knowing;
+- `FAIL`: to fix, with what to look at just below.
+
+The relay is good when the last line says **`This relay works`** (exit code 0, otherwise 1). Run it
+again after an update or a change of proxy.
+
+Without Docker: `felis-relay check wss://relay.example.com`. From the server itself, `docker compose
+run --rm --no-deps relay check wss://relay.example.com` works too, but does not prove that the
+firewall lets people in.
+
+## 5. Tell Felis
 
 As the administrator: **Settings › Security › Phones › Relay**, enter `wss://relay.example.com` and
 save. "Your phones find Felis wherever they are" shows once it is connected.
@@ -213,6 +235,7 @@ within a minute, and phones need not be linked again.
 
 | What you see | Where to look |
 | --- | --- |
+| You do not know where to look | Run the [check](#4-check-the-relay): it names what is wrong |
 | `curl` gets no answer | DNS (`dig`), then the firewall, your host's included |
 | Certificate error | `docker compose logs caddy`: port 80 must be reachable and DNS right. A wrong `AAAA` is enough to break it |
 | Port 80 or 443 "already in use" | Another web server is running: [behind a proxy](#behind-an-existing-proxy) |
