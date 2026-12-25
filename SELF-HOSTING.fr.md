@@ -41,10 +41,11 @@ git clone https://github.com/thx-42/felis-relay
 cd felis-relay
 cp .env.example .env
 nano .env                       # FELIS_RELAY_DOMAIN=relay.example.com
-docker compose up -d --build
+docker compose up -d
 ```
 
-La construction prend une à quelques minutes. Caddy obtient ensuite le certificat tout seul et le
+Rien ne se compile sur ton serveur : GitHub construit l'image (`ghcr.io/thx-42/felis-relay`, pour Intel/AMD
+et ARM) à chaque changement, une fois les tests passés. Caddy obtient ensuite le certificat tout seul et le
 renouvelle. Depuis un **autre** ordinateur :
 
 ```sh
@@ -72,7 +73,7 @@ Pour en faire le relais par défaut d'une instance, sans passer par l'écran, d�
 Lance seulement le relais, sans Caddy ; il écoute sur `127.0.0.1:8790` :
 
 ```sh
-docker compose up -d --build relay
+docker compose up -d relay
 ```
 
 Le proxy doit garder l'en-tête **`Host`** (l'instance le signe : s'il change, elle est refusée),
@@ -118,6 +119,17 @@ Chaque tunnel prend deux connexions au proxy : avec beaucoup de monde, augmente
 
 Si le proxy tourne lui-même dans Docker, `127.0.0.1` désigne son propre conteneur : mets-le sur le
 réseau du relais et vise `http://relay:8790`.
+
+## Construire l'image soi-même
+
+Pour faire tourner tes propres changements, ou ne pas dépendre de la nôtre :
+
+```sh
+docker build -t ghcr.io/thx-42/felis-relay .
+docker compose up -d
+```
+
+`docker compose pull` revient à celle qui est publiée.
 
 ## Sans Docker
 
@@ -173,7 +185,7 @@ Un tunnel prend deux fichiers ouverts ; le fichier Compose en permet 200 000.
 
 ```sh
 docker compose logs -f relay                      # le journal, sans id ni adresse IP
-git pull && docker compose up -d --build          # mettre à jour
+git pull && docker compose pull && docker compose up -d   # mettre à jour
 docker compose down                               # arrêter
 ```
 

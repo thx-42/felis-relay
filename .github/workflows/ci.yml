@@ -18,19 +18,46 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
 
+  # Built on a machine of each architecture: emulated, Rust takes far too long.
   image:
     needs: check
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
       packages: write
     env:
-      IMAGE: ghcr.io/thx-42/felis-relay
+      IMAGE: ghcr.io/thx-42/felis-relay:sha-${{ github.sha }}-${{ matrix.arch }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - run: docker build -t "$IMAGE:latest" -t "$IMAGE:$GITHUB_REF_NAME" .
-      - run: docker push --all-tags "$IMAGE"
+      - run: docker build -t "$IMAGE" .
+      # It starts and answers before anyone can pull it.
+      - run: |
+          docker run -d --name relay -p 8790:8790 "$IMAGE"
+          curl -fsS --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:8790/health
+      - run: docker push "$IMAGE"
+
+  # One name for both: main moves `latest`, a tag adds its version.
+  publish:
+    needs: image
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/thx-42/felis-relay
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}
+    steps:
+      - run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - run: >-
+          docker buildx imagetools create -t "$IMAGE:$TAG"
+          "$IMAGE:sha-$GITHUB_SHA-amd64" "$IMAGE:sha-$GITHUB_SHA-arm64"

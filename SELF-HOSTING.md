@@ -40,10 +40,11 @@ git clone https://github.com/thx-42/felis-relay
 cd felis-relay
 cp .env.example .env
 nano .env                       # FELIS_RELAY_DOMAIN=relay.example.com
-docker compose up -d --build
+docker compose up -d
 ```
 
-Building takes a minute or a few. Caddy then gets the certificate by itself, and renews it. From
+Nothing is compiled on your server: GitHub builds the image (`ghcr.io/thx-42/felis-relay`, for Intel/AMD
+and ARM) on every change, once the tests pass. Caddy then gets the certificate by itself, and renews it. From
 **another** computer:
 
 ```sh
@@ -69,7 +70,7 @@ To make it an instance's default relay without the screen, start it with
 Start only the relay, without Caddy; it listens on `127.0.0.1:8790`:
 
 ```sh
-docker compose up -d --build relay
+docker compose up -d relay
 ```
 
 The proxy must keep the **`Host`** header (the instance signs it: if it changes, the instance is
@@ -114,6 +115,17 @@ Each tunnel takes two connections to the proxy: with many people, raise `worker_
 
 If the proxy itself runs in Docker, `127.0.0.1` is its own container: put it on the relay's network
 and point it to `http://relay:8790`.
+
+## Building the image yourself
+
+To run your own changes, or not to depend on ours:
+
+```sh
+docker build -t ghcr.io/thx-42/felis-relay .
+docker compose up -d
+```
+
+`docker compose pull` goes back to the published one.
 
 ## Without Docker
 
@@ -169,7 +181,7 @@ A tunnel takes two open files; the Compose file allows 200,000.
 
 ```sh
 docker compose logs -f relay                      # the log, without ids or IP addresses
-git pull && docker compose up -d --build          # update
+git pull && docker compose pull && docker compose up -d   # update
 docker compose down                               # stop
 ```
 

@@ -3,7 +3,6 @@
 services:
   relay:
     image: ghcr.io/thx-42/felis-relay:latest
-    build: .
     restart: unless-stopped
     ports: ["127.0.0.1:8790:8790"]
     environment:

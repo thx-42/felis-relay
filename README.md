@@ -10,6 +10,11 @@ cannot read.
 No database and no files: everything is in memory, and both ends reconnect by themselves. Written in
 Rust, and a submodule of Felis (`apps/relay`).
 
+## Image
+
+GitHub builds `ghcr.io/thx-42/felis-relay` (amd64 and arm64) on every push to `main`, once the tests
+pass: `latest` is `main`, and a `v*` tag gets an image of the same name.
+
 ## Development
 
 `cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test`
