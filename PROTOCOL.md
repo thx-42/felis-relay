@@ -8,8 +8,9 @@ ouvre des WebSocket *vers* le relais ; personne n'a de port à ouvrir. « base64
 
 L'instance a une clé Ed25519. Son **id** est `base64url(SHA-256(clé publique au format SPKI DER))`.
 Chaque téléphone a aussi sa **clé d'accès**, 32 octets aléatoires que le relais ne connaît jamais. Le
-téléphone reçoit l'adresse du relais, l'id et sa clé par le QR code affiché par l'instance. La clé
-vaut le temps de relier le téléphone, puis aussi longtemps que sa session : la fermer l'efface.
+téléphone reçoit l'adresse du relais, l'id et sa clé par le QR code affiché par l'instance. Celle
+du QR code ne sert qu'à relier : en se connectant, le téléphone en reçoit une nouvelle dans le tunnel
+(`relay_key`, à côté du jeton de session), qui vaut aussi longtemps que sa session.
 
 ## 1. L'instance attend : `GET /v1/instance`
 
