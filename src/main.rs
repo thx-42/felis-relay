@@ -2,6 +2,7 @@ use std::env;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result, bail};
+use axum::serve::ListenerExt;
 use felis_relay::{Limits, app, check};
 use tokio::net::TcpListener;
 use tokio::signal::unix::{SignalKind, signal};
@@ -70,6 +71,12 @@ async fn serve() -> Result<()> {
     let listener = TcpListener::bind(&listen)
         .await
         .with_context(|| format!("cannot listen on {listen}: check FELIS_RELAY_LISTEN"))?;
+    // What passes is many small messages: none waits for the one before.
+    let listener = listener.tap_io(|stream| {
+        if let Err(error) = stream.set_nodelay(true) {
+            tracing::debug!(%error, "small messages may wait");
+        }
+    });
     tracing::info!(listen, "relay listening");
     let mut terminate = signal(SignalKind::terminate())?;
     // Tunnels live as long as their ends: waiting for them would never finish.
